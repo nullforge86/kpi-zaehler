@@ -1,6 +1,324 @@
-<!doctype html><html lang="de"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>KPI-Zähler</title><style>
-*{box-sizing:border-box}body{font:16px system-ui;background:#101722;color:#e8eef6;margin:0}main{max-width:900px;margin:auto;padding:24px}h1{margin:0}small,p{color:#aab8ca}section{background:#1b2636;border:1px solid #344256;border-radius:14px;padding:20px;margin:16px 0}.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}.stats div{background:#253449;padding:15px;border-radius:10px}strong{display:block;font-size:42px}button,input{font:inherit;border:1px solid #52647a;border-radius:8px;padding:12px;background:#26374b;color:white}button{cursor:pointer}button:disabled{opacity:.4;cursor:default}#add{background:#166a4c;width:100%;font-size:24px;margin:12px 0;padding:22px}table{width:100%;border-collapse:collapse;text-align:right}td,th{padding:10px 6px;border-bottom:1px solid #344256}td:first-child,th:first-child{text-align:left}.active{background:#30465d}.good{color:#77e6ad}.bad{color:#ffb184}#notice{color:#ffcf80}input{width:100px} @media(max-width:500px){main{padding:12px}strong{font-size:28px}.stats div{padding:8px}td,th{font-size:13px}}
-</style><main><h1>KPI-Zähler</h1><p id="clock"></p><section><label>Stundenziel: <input id="goal" type="number" min="0" max="100000" step="1" value="0"> Stück</label><p id="status"></p><div class="stats"><div>Aktuelle Stunde<strong id="current">0</strong></div><div>Stundenziel<strong id="target">–</strong></div><div>Heute gesamt<strong id="total">0</strong></div></div><button id="add">+1 Artikel · Enter</button><button id="undo">Letzte Buchung rückgängig</button> <button id="export">CSV exportieren</button><p id="notice" role="status"></p></section><section><h2>Schichtübersicht</h2><table><thead><tr><th>Zeitraum</th><th>Soll</th></tr></thead><tbody id="rows"></tbody></table><p>07:30–15:30 Uhr · Pause 11:00–11:30 Uhr</p></section><p>Enter zählt, solange dieses Fenster aktiv ist und kein Eingabefeld ausgewählt ist. Daten bleiben lokal in diesem Browser, sofern er die Speicherung erlaubt. Keine Internetverbindung erforderlich.</p></main><script>
-const $=id=>document.getElementById(id), slots=[[450,480],[480,540],[540,600],[600,660],[660,690,true],[690,720],[720,780],[780,840],[840,900],[900,930]];let db={goal:0,days:{}},warning='';try{let raw=localStorage.getItem('kpi-counter-v1');if(raw)db=JSON.parse(raw)}catch(e){warning='Lokale Speicherung nicht verfügbar. Bitte CSV exportieren.'}function save(){try{localStorage.setItem('kpi-counter-v1',JSON.stringify(db))}catch(e){warning='Speicherung fehlgeschlagen. Bitte CSV exportieren.'}}function key(d){return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')}function time(m){return String(Math.floor(m/60)).padStart(2,'0')+':'+String(m%60).padStart(2,'0')}function state(){let d=new Date(),k=key(d),m=d.getHours()*60+d.getMinutes(),i=slots.findIndex(s=>m>=s[0]&&m<s[1]);return {d,k,i,day:db.days[k]||(db.days[k]={counts:slots.map(()=>0),history:[]})}}function target(s){return db.goal*(s[1]-s[0])/60}function render(){let {d,i,day}=state(),active=i>=0&&!slots[i][2];$('clock').textContent=d.toLocaleString('de-DE');$('status').textContent=active?'Aktuell: '+time(slots[i][0])+' – '+time(slots[i][1]):i>=0?'Pause bis 11:30 Uhr':'Außerhalb der Schicht';$('current').textContent=active?day.counts[i]:'–';$('target').textContent=active&&db.goal?target(slots[i]):'–';$('total').textContent=day.counts.reduce((a,b)=>a+b,0);$('add').disabled=!active;$('undo').disabled=!day.history.length;$('notice').textContent=warning;$('rows').innerHTML=slots.map((s,j)=>{let t=target(s),n=day.counts[j],p=t?Math.round(n/t*100):null;return `<tr class="${i===j?'active':''}"><td>${time(s[0])} – ${time(s[1])}${s[2]?' (Pause)':''}</td><td>${s[2]||!db.goal?'–':t}</td></tr>`}).join('')}
-function add(){let {i,day}=state();if(i<0||slots[i][2])return;day.counts[i]++;day.history.push(i);save();render()}$('goal').value=db.goal;$('goal').onchange=()=>{db.goal=Math.max(0,Math.min(100000,Math.floor(Number($('goal').value)||0)));$('goal').value=db.goal;save();render()};$('add').onclick=add;$('undo').onclick=()=>{let {day}=state();if(day.history.length){let i=day.history.pop();day.counts[i]--;save();render()}};document.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.repeat&&!['INPUT','TEXTAREA','SELECT'].includes(document.activeElement.tagName)){e.preventDefault();add()}});$('export').onclick=()=>{let {k,day}=state();let csv='Datum;Zeitraum;Ist;Soll\r\n'+slots.filter(s=>!s[2]).map(s=>k+';'+time(s[0])+' - '+time(s[1])+';'+day.counts[slots.indexOf(s)]+';'+String(target(s)).replace('.',',')).join('\r\n');let u=URL.createObjectURL(new Blob(['\ufeff'+csv],{type:'text/csv;charset=utf-8'})),a=document.createElement('a');a.href=u;a.download='KPI-'+k+'.csv';a.click();setTimeout(()=>URL.revokeObjectURL(u),1000)};render();setInterval(render,500);
-</script></html>
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>KPI-Zähler</title>
+<style>
+  :root {
+    --bg: #14161a; --panel: #1d2026; --line: #2c3038;
+    --text: #e8e9ec; --muted: #8b909a;
+    --ok: #3fb67a; --warn: #e0a83a; --accent: #5b9cf0;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 24px 16px 40px;
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    background: var(--bg); color: var(--text);
+    display: flex; justify-content: center;
+  }
+  main { width: 100%; max-width: 720px; }
+  header { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 16px; }
+  h1 { font-size: 18px; margin: 0; font-weight: 600; }
+  #clock { font-variant-numeric: tabular-nums; color: var(--muted); }
+
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 20px; margin-bottom: 16px; }
+  #hero { text-align: center; }
+  #window { font-size: 26px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  #status { font-size: 14px; color: var(--warn); min-height: 20px; margin-top: 4px; }
+  #count { font-size: 120px; line-height: 1; font-weight: 700; font-variant-numeric: tabular-nums; margin: 10px 0 4px; transition: transform .08s; }
+  #count.bump { transform: scale(1.06); }
+  #target { font-size: 18px; color: var(--muted); min-height: 24px; }
+  .bar { height: 10px; background: var(--line); border-radius: 5px; overflow: hidden; margin: 14px auto 10px; max-width: 460px; }
+  .bar > div { height: 100%; width: 0; background: var(--accent); transition: width .2s, background .2s; }
+  #info { font-size: 14px; color: var(--muted); min-height: 20px; font-variant-numeric: tabular-nums; }
+  .hint { font-size: 12px; color: var(--muted); margin-top: 14px; }
+  kbd { background: var(--line); border-radius: 4px; padding: 1px 6px; font-family: inherit; font-size: 12px; color: var(--text); }
+
+  .buttons { display: flex; gap: 8px; justify-content: center; margin-top: 14px; flex-wrap: wrap; }
+  button { background: var(--line); color: var(--text); border: 0; border-radius: 8px; padding: 8px 14px; font-size: 14px; cursor: pointer; }
+  button:hover { background: #383d47; }
+  button:disabled { opacity: .4; cursor: default; }
+  button.primary { background: var(--accent); color: #0b1220; font-weight: 600; }
+
+  table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; font-size: 15px; }
+  th, td { padding: 8px; text-align: right; border-bottom: 1px solid var(--line); }
+  th:first-child, td:first-child { text-align: left; }
+  th { color: var(--muted); font-weight: 500; }
+  tr.current td { background: rgba(91,156,240,.15); font-weight: 600; }
+  tr.future td { color: var(--muted); }
+  tr.pause td { color: var(--muted); font-style: italic; }
+  tfoot td { font-weight: 600; border-bottom: 0; }
+
+  details summary { cursor: pointer; color: var(--muted); font-size: 14px; }
+  .settings { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; margin-top: 14px; }
+  .settings label { font-size: 12px; color: var(--muted); display: flex; flex-direction: column; gap: 4px; }
+  .settings input { background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; font-size: 14px; }
+  #toast { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 8px 14px; font-size: 14px; opacity: 0; transition: opacity .2s; pointer-events: none; }
+  #toast.show { opacity: 1; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>KPI-Zähler</h1>
+    <span id="clock"></span>
+  </header>
+
+  <section class="card" id="hero">
+    <div id="window"></div>
+    <div id="status"></div>
+    <div id="count">0</div>
+    <div id="target"></div>
+    <div class="bar"><div id="progress"></div></div>
+    <div id="info"></div>
+    <div class="buttons">
+      <button class="primary" id="btnPlus">+1</button>
+      <button id="btnUndo">Letzte Buchung zurück</button>
+      <button id="btnCsv">CSV speichern</button>
+    </div>
+    <div class="hint"><kbd>Enter</kbd> zählt +1 &nbsp;·&nbsp; <kbd>Rücktaste</kbd> nimmt die letzte Buchung zurück</div>
+  </section>
+
+  <section class="card">
+    <table>
+      <thead><tr><th>Zeitraum</th><th>Stück</th></tr></thead>
+      <tbody id="rows"></tbody>
+      <tfoot><tr><td>Heute gesamt</td><td id="total">0</td></tr></tfoot>
+    </table>
+  </section>
+
+  <section class="card">
+    <details>
+      <summary>Einstellungen</summary>
+      <div class="settings">
+        <label>Ziel pro volle Stunde <input type="number" id="setTarget" min="0" step="1"></label>
+        <label>Schichtbeginn <input type="time" id="setStart"></label>
+        <label>Schichtende <input type="time" id="setEnd"></label>
+        <label>Pause von <input type="time" id="setPauseStart"></label>
+        <label>Pause bis <input type="time" id="setPauseEnd"></label>
+      </div>
+      <div class="buttons" style="justify-content:flex-start">
+        <button id="btnReset">Heutigen Tag zurücksetzen</button>
+      </div>
+    </details>
+  </section>
+</main>
+<div id="toast"></div>
+
+<script>
+(function () {
+  "use strict";
+
+  // ---------- Speichern ----------
+  var memory = {};
+  function load(key, fallback) {
+    try { var raw = localStorage.getItem(key); if (raw) return JSON.parse(raw); } catch (e) {}
+    return key in memory ? memory[key] : fallback;
+  }
+  function save(key, value) {
+    memory[key] = value;
+    try { localStorage.setItem(key, JSON.stringify(value)); } catch (e) {}
+  }
+
+  var DEFAULTS = { target: 60, start: "07:30", end: "15:30", pauseStart: "11:00", pauseEnd: "11:30" };
+  var settings = Object.assign({}, DEFAULTS, load("kpi-settings", {}));
+
+  function pad(n) { return String(n).padStart(2, "0"); }
+  function dateKey(d) { return d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate()); }
+  function toMin(t) { var p = String(t || "0:0").split(":"); return (+p[0] || 0) * 60 + (+p[1] || 0); }
+  function fmt(m) { return pad(Math.floor(m / 60)) + ":" + pad(m % 60); }
+
+  // Tagesdaten: counts je Stunde ("7", "8", ...) und Verlauf für Rückgängig
+  var today = dateKey(new Date());
+  var day = load("kpi-" + today, null) || { counts: {}, history: [] };
+  function storeDay() { save("kpi-" + today, day); }
+  function checkNewDay() {
+    var k = dateKey(new Date());
+    if (k !== today) { today = k; day = load("kpi-" + today, null) || { counts: {}, history: [] }; }
+  }
+
+  // ---------- Zeitfenster ----------
+  // Jede Uhrzeit-Stunde ist ein Fenster. Schichtbeginn, Schichtende und Pause schneiden es zu:
+  // 07:30–08:00, 08:00–09:00, 09:00–10:00, 10:00–11:00, 11:30–12:00, 12:00–13:00 ... 15:00–15:30
+  function windowOf(h) {
+    var s = toMin(settings.start), e = toMin(settings.end);
+    var ps = toMin(settings.pauseStart), pe = toMin(settings.pauseEnd);
+    var from = Math.max(h * 60, s), to = Math.min(h * 60 + 60, e);
+    if (from >= to) return null;                       // Stunde liegt außerhalb der Schicht
+    // Pause am Anfang oder Ende des Fensters abschneiden
+    if (ps <= from && pe > from) from = Math.min(pe, to);
+    if (pe >= to && ps < to) to = Math.max(ps, from);
+    var minutes = (to - from) - Math.max(0, Math.min(to, pe) - Math.max(from, ps));
+    if (minutes <= 0) return null;
+    return { from: from, to: to, minutes: minutes };
+  }
+  function label(h) {
+    var w = windowOf(h);
+    return w ? fmt(w.from) + " – " + fmt(w.to) : fmt(h * 60) + " – " + fmt(h * 60 + 60);
+  }
+  function goalOf(h) {
+    var w = windowOf(h);
+    return w ? Math.round(settings.target * w.minutes / 60) : 0;
+  }
+  function shiftHours() {
+    var list = [];
+    for (var h = 0; h < 24; h++) {
+      if (windowOf(h) || (day.counts[h] || 0) > 0) list.push(h);
+    }
+    return list;
+  }
+
+  // ---------- Zählen ----------
+  function add() {
+    checkNewDay();
+    var h = new Date().getHours();
+    day.counts[h] = (day.counts[h] || 0) + 1;
+    day.history.push(h);
+    storeDay();
+    render();
+    var el = document.getElementById("count");
+    el.classList.add("bump");
+    setTimeout(function () { el.classList.remove("bump"); }, 90);
+  }
+  function undo() {
+    checkNewDay();
+    if (!day.history.length) return;
+    var h = day.history.pop();
+    day.counts[h] = Math.max(0, (day.counts[h] || 0) - 1);
+    storeDay();
+    render();
+    toast("Eine Buchung in " + label(h) + " zurückgenommen");
+  }
+
+  // ---------- Anzeige ----------
+  var $ = function (id) { return document.getElementById(id); };
+
+  function render() {
+    var now = new Date();
+    var h = now.getHours();
+    var nowMin = h * 60 + now.getMinutes();
+    var w = windowOf(h);
+    var count = day.counts[h] || 0;
+    var goal = goalOf(h);
+
+    $("clock").textContent = now.toLocaleDateString("de-DE", { weekday: "short", day: "2-digit", month: "2-digit" }) +
+      "  " + now.toLocaleTimeString("de-DE");
+
+    var s = toMin(settings.start), e = toMin(settings.end);
+    var ps = toMin(settings.pauseStart), pe = toMin(settings.pauseEnd);
+    var status = "";
+    if (nowMin < s) status = "Schicht beginnt um " + settings.start;
+    else if (nowMin >= e) status = "Schicht ist vorbei";
+    var inPause = nowMin >= ps && nowMin < pe && nowMin >= s && nowMin < e;
+    if (inPause) status = "Danach geht es weiter mit " + label(h);
+
+    $("window").textContent = inPause ? "Pause " + settings.pauseStart + " – " + settings.pauseEnd : "Jetzt: " + label(h);
+    $("status").textContent = status;
+    $("count").textContent = count;
+    $("target").textContent = (w && settings.target > 0) ? "Ziel: " + goal : "";
+
+    var info = "", pct = 0, color = "var(--accent)";
+    if (w && goal > 0) {
+      pct = Math.min(100, count / goal * 100);
+      var start = Math.max(nowMin, w.from);
+      var rest = Math.max(0, w.to - start) - Math.max(0, Math.min(w.to, pe) - Math.max(start, ps));
+      var missing = Math.max(0, goal - count);
+      var expected = goal * (w.minutes - rest) / w.minutes;
+      if (missing === 0) { info = "Ziel erreicht"; color = "var(--ok)"; }
+      else {
+        info = "Noch " + missing + " in " + rest + " Min.";
+        if (count + 0.5 < expected) color = "var(--warn)";
+      }
+    }
+    $("progress").style.width = pct + "%";
+    $("progress").style.background = color;
+    $("info").textContent = info;
+    $("btnUndo").disabled = !day.history.length;
+
+    var rows = "", total = 0, pauseShown = !(pe > ps);
+    var pauseRow = '<tr class="pause"><td>' + settings.pauseStart + " – " + settings.pauseEnd + "</td><td>Pause</td></tr>";
+    shiftHours().forEach(function (hr) {
+      var n = day.counts[hr] || 0;
+      total += n;
+      var win = windowOf(hr);
+      // Pausenzeile vor dem ersten Zeitfenster einfügen, das nach der Pause beginnt
+      if (!pauseShown && win && win.from >= pe) { rows += pauseRow; pauseShown = true; }
+      var cls = hr === h ? "current" : (hr > h ? "future" : "");
+      rows += '<tr class="' + cls + '"><td>' + label(hr) + "</td><td>" + n + "</td></tr>";
+    });
+    if (!pauseShown) rows += pauseRow;
+    $("rows").innerHTML = rows;
+    $("total").textContent = total;
+  }
+
+  // ---------- CSV ----------
+  function exportCsv() {
+    var lines = ["Datum;Zeitraum;Stück"], total = 0;
+    shiftHours().forEach(function (hr) {
+      var n = day.counts[hr] || 0;
+      total += n;
+      lines.push(today + ";" + label(hr) + ";" + n);
+    });
+    lines.push(today + ";Gesamt;" + total);
+    var blob = new Blob(["﻿" + lines.join("\r\n")], { type: "text/csv;charset=utf-8" });
+    var a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = "KPI-" + today + ".csv";
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(function () { URL.revokeObjectURL(a.href); }, 1000);
+  }
+
+  function toast(msg) {
+    var t = $("toast");
+    t.textContent = msg;
+    t.classList.add("show");
+    clearTimeout(toast.timer);
+    toast.timer = setTimeout(function () { t.classList.remove("show"); }, 1600);
+  }
+
+  // ---------- Einstellungen ----------
+  var fields = { setTarget: "target", setStart: "start", setEnd: "end", setPauseStart: "pauseStart", setPauseEnd: "pauseEnd" };
+  Object.keys(fields).forEach(function (id) {
+    var el = $(id), key = fields[id];
+    el.value = settings[key];
+    el.addEventListener("change", function () {
+      settings[key] = key === "target" ? Math.max(0, parseInt(el.value, 10) || 0) : (el.value || DEFAULTS[key]);
+      el.value = settings[key];
+      save("kpi-settings", settings);
+      render();
+    });
+  });
+
+  // ---------- Tastatur und Buttons ----------
+  document.addEventListener("keydown", function (ev) {
+    var tag = document.activeElement ? document.activeElement.tagName : "";
+    if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+    if (ev.key === "Enter") {
+      ev.preventDefault();
+      if (!ev.repeat) add();
+    } else if (ev.key === "Backspace") {
+      ev.preventDefault();
+      if (!ev.repeat) undo();
+    }
+  });
+  function bind(id, fn) { $(id).addEventListener("click", function () { fn(); this.blur(); }); }
+  bind("btnPlus", add);
+  bind("btnUndo", undo);
+  bind("btnCsv", exportCsv);
+  bind("btnReset", function () {
+    if (confirm("Alle Zählungen von heute löschen?")) {
+      day = { counts: {}, history: [] };
+      storeDay();
+      render();
+    }
+  });
+
+  setInterval(function () { checkNewDay(); render(); }, 1000);
+  render();
+})();
+</script>
+</body>
+</html>
